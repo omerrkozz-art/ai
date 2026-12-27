@@ -1,3 +1,5 @@
 # Hesabı Böl
 
-Tutarı, kişi sayısını ve bahşişi gir, kişi başı ne düştüğünü gör. Tek dosya: `index.html`.
+Hesabı eşit böl ya da herkes kendi yediğini ödesin. İstersen mesaja IBAN ekle.
+
+Tek dosya: `index.html`. Canlı: https://hesabi-bol.vercel.app

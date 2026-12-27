@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hesabı Böl</title>
-<meta name="description" content="Tutarı, kişi sayısını ve bahşişi gir, kişi başı ne düştüğünü gör.">
+<meta name="description" content="Hesabı eşit böl ya da herkes kendi yediğini ödesin.">
 <meta name="theme-color" content="#1d4a48">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231d4a48'/><path d='M8 16h16' stroke='white' stroke-width='3'/><circle cx='16' cy='9' r='2.4' fill='white'/><circle cx='16' cy='23' r='2.4' fill='white'/></svg>">
 <style>
@@ -28,6 +28,26 @@ button:focus-visible{outline:3px solid #b3341f;outline-offset:2px}
 .kisi output{min-width:48px;text-align:center;font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
 .bahsis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .bahsis [aria-pressed=true]{background:#1d4a48;border-color:#1d4a48;color:#fff;font-weight:600}
+.mod{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 24px}
+.mod [aria-pressed=true]{background:#1d4a48;border-color:#1d4a48;color:#fff;font-weight:600}
+.kutu{width:100%;min-width:0;min-height:48px;padding:0 12px;border:1px solid #aab5b3;border-radius:8px;background:#fff;color:inherit;font:inherit}
+.kutu:focus{outline:2px solid #1d4a48;outline-offset:-1px}
+.kutu::placeholder{color:#66726f}
+.ipucu{margin:0 0 12px;color:#4d5a58;font-size:15px}
+.kim{display:grid;grid-template-columns:minmax(0,1fr) 112px;gap:8px;margin-bottom:8px}
+.kim .para{text-align:right;font-variant-numeric:tabular-nums}
+.hata{margin:12px 0 0;color:#b3341f;font-weight:600;font-size:15px}
+.liste{list-style:none;margin:12px 0 20px;padding:0}
+.liste li{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:1px solid #e0e6e5;font-size:18px}
+.liste span{min-width:0;overflow-wrap:anywhere}
+.liste b{white-space:nowrap;color:#b3341f;font-variant-numeric:tabular-nums}
+#iban{padding:0 8px;letter-spacing:-.04em}
+details{margin:0 0 20px}
+summary{cursor:pointer;font-weight:600;padding:8px 0}
+summary:focus-visible{outline:3px solid #b3341f;outline-offset:2px}
+details .kutu{margin-top:8px}
+details .ipucu{margin:8px 0 0}
+[hidden]{display:none!important}
 .sonuc{border-top:2px dashed #aab5b3;padding-top:20px}
 .satir{display:flex;justify-content:space-between;color:#4d5a58;font-variant-numeric:tabular-nums}
 .pay{margin:12px 0 20px}
@@ -39,6 +59,10 @@ button:focus-visible{outline:3px solid #b3341f;outline-offset:2px}
 <body>
 <main>
   <h1>Hesabı Böl</h1>
+  <div class="mod" role="group" aria-label="Bölme şekli">
+    <button type="button" data-m="esit" aria-pressed="true">Eşit böl</button>
+    <button type="button" data-m="kim" aria-pressed="false">Kim ne yedi</button>
+  </div>
   <div class="alan">
     <label for="tutar">Hesap tutarı</label>
     <div class="tutar"><input id="tutar" inputmode="decimal" autocomplete="off" placeholder="0" maxlength="12"><span>₺</span></div>
@@ -51,6 +75,12 @@ button:focus-visible{outline:3px solid #b3341f;outline-offset:2px}
       <button type="button" id="arti" aria-label="Bir kişi ekle">+</button>
     </div>
   </fieldset>
+  <fieldset class="alan" id="kimler" hidden>
+    <legend>Kim ne kadarlık yedi?</legend>
+    <p class="ipucu">Ortaya söylenenleri yazma, kalan tutar herkese eşit bölünür.</p>
+    <div id="satirlar"></div>
+    <p class="hata" id="hata" role="alert" hidden></p>
+  </fieldset>
   <fieldset class="alan">
     <legend>Bahşiş</legend>
     <div class="bahsis">
@@ -60,15 +90,23 @@ button:focus-visible{outline:3px solid #b3341f;outline-offset:2px}
       <button type="button" data-b="15" aria-pressed="false">%15</button>
     </div>
   </fieldset>
+  <details id="ibanKutu">
+    <summary id="ibanBaslik">IBAN ekle</summary>
+    <input class="kutu" id="iban" aria-label="IBAN" placeholder="TR00 0000 0000…" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40">
+    <input class="kutu" id="adsoyad" aria-label="Hesap sahibinin adı soyadı" placeholder="Ad soyad" autocomplete="name" maxlength="60">
+    <p class="ipucu" id="ibanDurum"></p>
+  </details>
   <section class="sonuc" aria-live="polite">
     <div class="satir"><span>Toplam</span><span id="toplam"></span></div>
-    <div class="pay">Kişi başı<b id="pay"></b></div>
+    <div class="satir" id="ortakSatir" hidden><span>Ortaya (bahşiş hariç)</span><span id="ortak"></span></div>
+    <div class="pay" id="esitPay">Kişi başı<b id="pay"></b></div>
+    <ul class="liste" id="liste" hidden></ul>
     <button type="button" id="paylas" disabled>Arkadaşlara gönder</button>
   </section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
-let kisi = 2, bahsis = 0;
+let kisi = 2, bahsis = 0, mod = "esit";
 
 // "1.250,50", "1250.5" ve "1.250" yazımlarını kuruşa çevirir
 function kurus(s) {
@@ -79,28 +117,93 @@ function kurus(s) {
 }
 const tl = k => (k / 100).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " ₺";
 
+const kisiler = [];          // { ad, tutar } metin olarak
+const adi = i => kisiler[i].ad.trim() || `${i + 1}. kişi`;
+
 function hesapla() {
-  const toplam = Math.round(kurus($("tutar").value) * (100 + bahsis) / 100);
+  const hesap = kurus($("tutar").value);
+  const yenen = kisiler.slice(0, kisi).map(k => mod === "kim" ? kurus(k.tutar) : 0);
+  const ortak = hesap - yenen.reduce((t, y) => t + y, 0);
   // Yukarı yuvarla ki toplanan para hesabı karşılasın
-  return { toplam, pay: Math.ceil(toplam / kisi) };
+  const paylar = yenen.map(y => Math.ceil((y * kisi + ortak) * (100 + bahsis) / (100 * kisi)));
+  return { hesap, ortak, paylar, toplam: Math.round(hesap * (100 + bahsis) / 100) };
 }
+function satirlariKur() {
+  while (kisiler.length < kisi) kisiler.push({ ad: "", tutar: "" });
+  $("satirlar").replaceChildren(...kisiler.slice(0, kisi).map((k, i) => {
+    const d = document.createElement("div");
+    d.className = "kim";
+    const alan = (anahtar, sinif, yer, etiket) => {
+      const g = document.createElement("input");
+      g.className = "kutu " + sinif; g.placeholder = yer; g.value = k[anahtar];
+      g.autocomplete = "off"; g.maxLength = anahtar === "ad" ? 30 : 12;
+      if (anahtar === "tutar") g.inputMode = "decimal";
+      g.setAttribute("aria-label", etiket);
+      g.oninput = () => { k[anahtar] = g.value; ciz(); };
+      return g;
+    };
+    d.append(alan("ad", "", `${i + 1}. kişi`, `${i + 1}. kişinin adı`), alan("tutar", "para", "0 ₺", `${i + 1}. kişinin yediği tutar`));
+    return d;
+  }));
+}
+const ibanTemiz = () => $("iban").value.replace(/\s/g, "").toUpperCase();
+function ibanGecerli(s) {
+  if (!/^TR\d{24}$/.test(s)) return false;
+  let kalan = 0;
+  for (const c of s.slice(4) + "2927" + s.slice(2, 4)) kalan = (kalan * 10 + +c) % 97;
+  return kalan === 1;
+}
+const ibanYaz = s => s.replace(/(.{4})(?=.)/g, "$1 ");
+
 function ciz() {
-  const h = hesapla();
+  const h = hesapla(), kim = kimMi();
+  const fazla = kim && h.hesap > 0 && h.ortak < 0;
   $("kisi").textContent = kisi;
   $("toplam").textContent = tl(h.toplam);
-  $("pay").textContent = tl(h.pay);
+  $("pay").textContent = tl(h.paylar[0]);
+  $("kimler").hidden = $("liste").hidden = $("ortakSatir").hidden = !kim;
+  $("esitPay").hidden = kim;
+  $("ortak").textContent = tl(Math.max(0, h.ortak));
+  $("hata").hidden = !fazla;
+  $("hata").textContent = fazla ? `Yazdıkların hesaptan ${tl(-h.ortak)} fazla.` : "";
+  $("liste").replaceChildren(...(kim && h.hesap && !fazla ? h.paylar : []).map((p, i) => {
+    const li = document.createElement("li"), ad = document.createElement("span"), b = document.createElement("b");
+    ad.textContent = adi(i); b.textContent = tl(p); li.append(ad, b);
+    return li;
+  }));
   $("eksi").disabled = kisi <= 1;
-  $("paylas").disabled = !h.toplam;
+  $("paylas").disabled = !h.toplam || fazla;
   $("paylas").textContent = "Arkadaşlara gönder";
   document.querySelectorAll("[data-b]").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.b === bahsis)));
+  document.querySelectorAll("[data-m]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.m === mod)));
+  const s = ibanTemiz(), tamam = ibanGecerli(s);
+  $("ibanBaslik").textContent = tamam ? "IBAN mesaja eklenecek" : "IBAN ekle";
+  $("ibanDurum").textContent = s && !tamam ? "Bu IBAN eksik ya da hatalı, mesaja eklenmez." : "Sadece bu cihazda saklanır, gönderdiğin mesaja eklenir.";
+}
+const kimMi = () => mod === "kim";
+function mesaj() {
+  const h = hesapla(), s = ibanTemiz();
+  const ek = bahsis ? ` (%${bahsis} bahşiş dahil)` : "";
+  const satir = kimMi()
+    ? [`Hesap ${tl(h.toplam)}${ek}`, ...h.paylar.map((p, i) => `${adi(i)}: ${tl(p)}`)]
+    : [`Hesap ${tl(h.toplam)}${ek}, ${kisi} kişiyiz. Kişi başı ${tl(h.paylar[0])}.`];
+  if (ibanGecerli(s)) satir.push("", ...[$("adsoyad").value.trim(), ibanYaz(s)].filter(Boolean));
+  return satir.join("\n");
+}
+function kaydet() {
+  try { localStorage.setItem("iban", $("iban").value); localStorage.setItem("adsoyad", $("adsoyad").value); } catch {}
+  ciz();
 }
 $("tutar").oninput = ciz;
-$("eksi").onclick = () => { kisi = Math.max(1, kisi - 1); ciz(); };
-$("arti").onclick = () => { kisi = Math.min(99, kisi + 1); ciz(); };
+$("iban").oninput = $("adsoyad").oninput = kaydet;
+$("iban").onblur = () => { if (ibanGecerli(ibanTemiz())) { $("iban").value = ibanYaz(ibanTemiz()); kaydet(); } };
+const kisiAyarla = n => { kisi = Math.min(99, Math.max(1, n)); satirlariKur(); ciz(); };
+$("eksi").onclick = () => kisiAyarla(kisi - 1);
+$("arti").onclick = () => kisiAyarla(kisi + 1);
 document.querySelectorAll("[data-b]").forEach(b => b.onclick = () => { bahsis = +b.dataset.b; ciz(); });
+document.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { mod = b.dataset.m; ciz(); });
 $("paylas").onclick = async () => {
-  const h = hesapla();
-  const text = `Hesap ${tl(h.toplam)}${bahsis ? ` (%${bahsis} bahşiş dahil)` : ""}, ${kisi} kişiyiz. Kişi başı ${tl(h.pay)}.`;
+  const text = mesaj();
   try {
     if (navigator.share) await navigator.share({ text });
     else { await navigator.clipboard.writeText(text); $("paylas").textContent = "Mesaj kopyalandı"; }
@@ -108,7 +211,8 @@ $("paylas").onclick = async () => {
     if (e.name !== "AbortError") $("paylas").textContent = "Gönderilemedi, tekrar dene";
   }
 };
-ciz();
+try { $("iban").value = localStorage.getItem("iban") || ""; $("adsoyad").value = localStorage.getItem("adsoyad") || ""; } catch {}
+kisiAyarla(2);
 </script>
 </body>
 </html>
